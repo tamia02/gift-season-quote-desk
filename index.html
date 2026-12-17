@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gift-Season Quote Desk</title>
+<style>
+  :root { --ink:#12211c; --muted:#5b6b64; --line:#dfe7e3; --accent:#0f766e; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:#f6f9f8; }
+  header { padding:22px 24px 10px; }
+  h1 { margin:0; font-size:22px; letter-spacing:-.01em; }
+  p.sub { margin:6px 0 0; color:var(--muted); font-size:14px; }
+  main { padding:0 24px 40px; max-width:1080px; }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:18px 0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card .k { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .card .v { font-size:22px; font-weight:600; margin-top:6px; }
+  .grid { display:grid; grid-template-columns:360px 1fr; gap:16px; align-items:start; }
+  form { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  .row { display:flex; gap:8px; }
+  button { margin-top:12px; width:100%; padding:10px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button.small { width:auto; margin:0; padding:6px 10px; font-size:12px; font-weight:500; background:#eef5f3; color:var(--accent); }
+  .list { display:grid; gap:12px; }
+  .item { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .item h3 { margin:0; font-size:15px; }
+  .meta { color:var(--muted); font-size:12px; margin-top:4px; }
+  .amt { font-weight:600; }
+  .pill { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#eef5f3; color:var(--accent); }
+  .pill.due { background:#fef3e2; color:var(--warn); }
+  pre { white-space:pre-wrap; background:#f9fbfa; border:1px dashed var(--line); border-radius:8px; padding:10px; font-size:12px; margin:10px 0 0; }
+  .fu { font-size:12px; color:var(--muted); margin-top:8px; }
+  .err { color:#b91c1c; font-size:13px; margin-top:8px; }
+  .mode { display:none; background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; border-radius:8px; padding:10px 12px; font-size:13px; margin:0 0 4px; }
+  @media (max-width:860px) { .cards { grid-template-columns:repeat(2,1fr); } .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gift-Season Quote Desk</h1>
+  <p class="sub">Winter order enquiries come in, a quote goes out, and the follow-up is tracked until it is answered.</p>
+</header>
+<main>
+  <div id="mode" class="mode"></div>
+  <section class="cards" id="cards"></section>
+  <section class="grid">
+    <form id="form">
+      <strong style="font-size:14px">New enquiry</strong>
+      <label>Customer</label>
+      <input name="customer" placeholder="Frostline Events" required />
+      <label>Channel</label>
+      <select name="channel">
+        <option value="email">Email</option>
+        <option value="form">Web form</option>
+        <option value="phone">Phone note</option>
+      </select>
+      <label>Line 1</label>
+      <input name="desc" placeholder="Custom gift boxes" value="Custom gift boxes" required />
+      <div class="row">
+        <div style="flex:1"><label>Quantity</label><input name="qty" type="number" min="1" value="20" required /></div>
+        <div style="flex:1"><label>Unit price</label><input name="price" type="number" min="0" step="0.01" value="45" required /></div>
+      </div>
+      <label><span><input type="checkbox" name="rush" style="width:auto;margin-right:6px" />Festive rush handling (8%)</span></label>
+      <button type="submit">Draft quote</button>
+      <div class="err" id="err"></div>
+    </form>
+    <div class="list" id="list"></div>
+  </section>
+</main>
+<script>
+// The AWS build serves the same endpoints from Lambda. When this page is opened
+// without the API (a static preview), it runs the identical rules in the browser
+// and says so in the banner. Same pricing, same fields, no server.
+let MODE = "api";
+const RUSH_RATE = 0.08, VALID_DAYS = 7, FOLLOW_UP_DAYS = 2;
+const day = d => d.toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
+const store = () => JSON.parse(localStorage.getItem("quote-desk") || "[]");
+const save = rows => localStorage.setItem("quote-desk", JSON.stringify(rows));
+
+function priceQuote(items, rush) {
+  const lines = items.map(it => {
+    const qty = Number(it.qty), unitPrice = Number(it.unitPrice);
+    if (!Number.isFinite(qty) || qty <= 0) throw new Error("Bad quantity for " + it.description);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) throw new Error("Bad price for " + it.description);
+    return { description: String(it.description).slice(0, 120), qty, unitPrice, lineTotal: qty * unitPrice };
+  });
+  if (!lines.length) throw new Error("At least one line item is required");
+  const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
+  const rushFee = rush ? Math.round(subtotal * RUSH_RATE * 100) / 100 : 0;
+  return { lines, subtotal, rushFee, total: Math.round((subtotal + rushFee) * 100) / 100 };
+}
+
+function draftReply(q) {
+  const lines = q.lines.map(l => `- ${l.description}: ${l.qty} x $${l.unitPrice} = $${l.lineTotal.toFixed(2)}`).join("\n");
+  const rush = q.rush ? `\nFestive rush handling (${Math.round(RUSH_RATE * 100)}%): $${q.rushFee.toFixed(2)}` : "";
+  return `Hi ${q.customer},\n\nThanks for the enquiry. Here is the quote for the winter order:\n\n${lines}\nSubtotal: $${q.subtotal.toFixed(2)}${rush}\nTotal: $${q.total.toFixed(2)}\n\nThis quote holds until ${q.validUntil}. If you confirm by then, we can start straight away.\n\nBest,\nThe team`;
+}
+
+function localSummary() {
+  const items = store().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const open = items.filter(i => i.status !== "closed");
+  return {
+    items,
+    summary: {
+      count: items.length,
+      awaitingReply: items.filter(i => i.status === "quoted").length,
+      dueFollowUp: open.filter(i => i.followUpOn && i.followUpOn <= day(new Date())).length,
+      valueQuoted: items.reduce((s, i) => s + (i.total || 0), 0),
+    },
+  };
+}
+
+async function api(path, opts) {
+  if (MODE === "local") return localApi(path, opts);
+  const r = await fetch(path, opts);
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Request failed"); }
+  return r.json();
+}
+
+function localApi(path, opts) {
+  const method = (opts && opts.method) || "GET";
+  if (method === "GET" && path === "/api/enquiries") return localSummary();
+  if (method === "POST" && path === "/api/enquiries") {
+    const body = JSON.parse(opts.body);
+    const customer = String(body.customer || "").trim().slice(0, 80);
+    if (!customer) throw new Error("Customer name is required");
+    const now = new Date();
+    const priced = priceQuote(body.items || [], Boolean(body.rush));
+    const q = Object.assign({
+      id: String(Date.now()) + Math.random().toString(16).slice(2, 6),
+      quoteNo: "QD-" + day(now).replace(/-/g, "") + "-" + Math.floor(Math.random() * 9000 + 1000),
+      customer, channel: body.channel || "email", rush: Boolean(body.rush),
+      validUntil: day(addDays(now, VALID_DAYS)), followUpOn: day(addDays(now, FOLLOW_UP_DAYS)),
+      status: "quoted", createdAt: now.toISOString(), followUps: [],
+    }, priced);
+    q.reply = draftReply(q);
+    const rows = store(); rows.push(q); save(rows);
+    return q;
+  }
+  const m = path.match(/^\/api\/enquiries\/([^/]+)\/followup$/);
+  if (method === "POST" && m) {
+    const note = String(JSON.parse(opts.body).note || "").trim();
+    if (!note) throw new Error("A follow-up note is required");
+    const rows = store();
+    const row = rows.find(r => r.id === m[1]);
+    if (!row) throw new Error("Enquiry not found");
+    row.followUps.push({ at: new Date().toISOString(), note });
+    row.status = "followed_up";
+    row.followUpOn = day(addDays(new Date(), FOLLOW_UP_DAYS));
+    save(rows);
+    return { id: row.id, status: row.status, note };
+  }
+  throw new Error("Not found");
+}
+const money = n => "$" + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function card(k, v) { return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+
+function render(data) {
+  const s = data.summary;
+  document.getElementById("cards").innerHTML =
+    card("Enquiries", s.count) + card("Awaiting reply", s.awaitingReply) +
+    card("Follow-up due", s.dueFollowUp) + card("Value quoted", money(s.valueQuoted));
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById("list").innerHTML = data.items.map(i => {
+    const due = i.followUpOn && i.followUpOn <= today && i.status !== "closed";
+    return `<article class="item">
+      <h3>${i.customer} <span class="pill ${due ? "due" : ""}">${due ? "follow-up due" : i.status}</span></h3>
+      <div class="meta">${i.quoteNo} · ${i.quoteNo ? "" : ""}${i.channel} · created ${i.createdAt.slice(0, 10)} · quote valid to ${i.validUntil}</div>
+      <div class="meta amt">${money(i.total)}${i.rush ? " (includes rush)" : ""} · follow-up ${i.followUpOn}</div>
+      <pre>${i.reply.replace(/</g, "&lt;")}</pre>
+      ${i.followUps && i.followUps.length ? `<div class="fu">Last follow-up: ${i.followUps[i.followUps.length - 1].note} (${i.followUps[i.followUps.length - 1].at.slice(0, 10)})</div>` : ""}
+      <button class="small" onclick="followUp('${i.id}')">Log follow-up</button>
+    </article>`;
+  }).join("") || "<p class='sub'>No enquiries yet. Draft the first quote on the left.</p>";
+}
+
+async function load() {
+  try { render(await api("/api/enquiries")); }
+  catch (e) {
+    if (MODE === "api") {
+      MODE = "local";
+      const el = document.getElementById("mode");
+      el.style.display = "block";
+      el.textContent = "Browser mode: this page is running the same quote rules in your browser, with no server. The AWS build serves these same endpoints from Lambda and DynamoDB (see template.yaml).";
+      render(localSummary());
+    } else { throw e; }
+  }
+}
+
+async function followUp(id) {
+  const note = prompt("What was the follow-up? (one line)");
+  if (!note) return;
+  await api(`/api/enquiries/${id}/followup`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) });
+  load();
+}
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const err = document.getElementById("err");
+  err.textContent = "";
+  try {
+    await api("/api/enquiries", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        customer: f.get("customer"),
+        channel: f.get("channel"),
+        rush: f.get("rush") === "on",
+        items: [{ description: f.get("desc"), qty: Number(f.get("qty")), unitPrice: Number(f.get("price")) }],
+      }),
+    });
+    e.target.reset();
+    load();
+  } catch (ex) { err.textContent = ex.message; }
+});
+
+load();
+</script>
+</body>
+</html>

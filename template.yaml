@@ -37,7 +37,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: quote-desk-api
-      CodeUri: src/api/
+      CodeUri: ./
       Handler: index.handler
       Environment:
         Variables:
