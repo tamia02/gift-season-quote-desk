@@ -1,0 +1,80 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Gift-Season Quote Desk - winter quote requests, drafted and followed up. Winter Hacks 2026.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 10
+    MemorySize: 256
+
+Resources:
+  QuoteTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: quote-desk
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  QuoteApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+        AllowHeaders:
+          - content-type
+
+  QuoteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: quote-desk-api
+      CodeUri: src/api/
+      Handler: index.handler
+      Environment:
+        Variables:
+          QUOTE_TABLE: !Ref QuoteTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref QuoteTable
+      Events:
+        Home:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuoteApi
+            Path: /
+            Method: GET
+        List:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuoteApi
+            Path: /api/enquiries
+            Method: GET
+        Create:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuoteApi
+            Path: /api/enquiries
+            Method: POST
+        FollowUp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref QuoteApi
+            Path: /api/enquiries/{id}/followup
+            Method: POST
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the Quote Desk API and UI
+    Value: !Sub "https://${QuoteApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Description: DynamoDB table holding the enquiries and quotes
+    Value: !Ref QuoteTable
