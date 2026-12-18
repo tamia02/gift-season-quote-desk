@@ -3,9 +3,11 @@
 **Event:** Winter Hacks (Bharat Builds Tour, WeMakeDevs x AWS Builder Center), 17-20 December 2026
 **Builder:** Tasmiya Siddiqui (solo)
 
-## The brief and the answer
+## The problem
 
 Winter Hacks asks for something that makes winter easier for someone. For a small business, the winter weeks are a rush of order enquiries: gift boxes, hampers, printed cards. Every enquiry needs a price, a reply and a follow-up, and in the rush the follow-up is what gets dropped. That is money earned but never collected.
+
+## The build
 
 Gift-Season Quote Desk does the three boring steps the same way every time:
 
@@ -15,22 +17,29 @@ Gift-Season Quote Desk does the three boring steps the same way every time:
 
 ## Where AWS fits
 
-The whole stack is written for AWS and is in this repo:
-
 - **API Gateway (HTTP API)** takes the requests from the page.
 - **Lambda** (Node 20) prices the quote, drafts the reply and serves the page itself.
 - **DynamoDB** stores each enquiry, its quote and its follow-up log.
-- **AWS SAM** deploys it: `sam build && sam deploy`.
+- **AWS SAM** deploys it: `sam build && sam deploy`. `template.yaml` is the stack.
 
-`template.yaml` is the SAM template; `index.mjs` is the Lambda, and its pricing rules are the same ones the page runs.
+### What actually ran, and where
 
-**Deploy status, stated plainly:** the stack is written and deployable but not yet deployed, because the AWS console credentials were not available at submission time. The live demo below therefore runs the same pricing rules in the browser, with a banner that says so on the page. Nothing here claims a deployed AWS endpoint.
+The demo video was recorded against the AWS path **run locally**:
+
+- AWS's own **DynamoDB Local** on port 8000, table `quote-desk`, same key schema as the template.
+- The **real Lambda handler** from this repo, unchanged, pointed at that local endpoint.
+- The same **routes** the HTTP API exposes, served by a small local runner that calls the handler with API Gateway v2 events.
+- A `/debug/table` view that reads items straight out of DynamoDB Local, so the data on screen can be checked against the table, not against the page.
+
+**`sam local start-api` was not used: it needs Docker, and the build machine has no Docker.** The runner replaces only the API Gateway container; the handler and the table are the real thing. `LOCAL-RUN.md` has the exact steps.
+
+**Nothing is deployed to AWS.** `sam deploy` has not been run, because AWS console credentials were not available at submission time. Nothing in this entry claims a deployed endpoint.
 
 ## Links
 
-- Live demo (browser mode, no server): https://tamia02.github.io/gift-season-quote-desk/
 - Repo: https://github.com/tamia02/gift-season-quote-desk
-- Video: (public YouTube URL, under 3 minutes)
+- Video: (YouTube, under 3 minutes)
+- Static preview of the page (browser mode, no server): https://tamia02.github.io/gift-season-quote-desk/
 
 ## What is honest about it
 
@@ -41,6 +50,6 @@ The whole stack is written for AWS and is in this repo:
 
 ## Build log
 
-- 17 Dec: SAM template, Lambda API with quote pricing and follow-up log, single-page UI, local pricing tests, browser-mode fallback for the demo, public repo and Pages.
-- 18 Dec: demo video, write-up.
+- 17 Dec: SAM template, Lambda API with quote pricing and follow-up log, single-page UI, pricing tests.
+- 18 Dec: local AWS run (DynamoDB Local + real handler + same routes), demo video, write-up.
 - Deploy: pending AWS credentials.
